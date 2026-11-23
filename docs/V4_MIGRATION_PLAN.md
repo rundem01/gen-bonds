@@ -118,10 +118,33 @@ and belong in the pilot plan, not here.
 
 ## 5. Open questions requiring a decision before step 6
 
-1. **Does `emit_transfer` to an EOA work on chain 61997?** (M1.8) Determines
-   whether v4 settles value or is honestly described as pricing-and-adjudication
-   only.
-2. **Pilot pool cap.** Maximum capital at risk during the pilot.
-3. **Who holds the `evidence_host` decision per bond?** Spec §3 puts it in the
-   agreed terms; confirm this matches how a real integrator would operate.
-4. **Appeal window default.** Spec §5 proposes 72 h.
+Superseded by the consolidated table in `V4_ARCHITECTURE_DECISION_REVIEW.md`
+§"Consolidated founder decisions" (F1–F10). The two that gate deployment:
+
+1. **Does `emit_transfer` to an EOA work on chain 61997?** (M1.8 / F10)
+   Determines whether v4 settles value or is honestly described as
+   pricing-and-adjudication only. Affects both bond tiers — `COLLATERAL_ONLY`
+   also needs a working transfer to return collateral.
+2. **Pilot pool cap** and the per-counterparty / per-pair exposure caps (F2).
+   With `POOL_BACKED` bonds, allowlisting bounds loss but does not prevent
+   collusion, so the cap is the real containment — and, under D6, the only
+   containment for a bug on the settlement path.
+
+Also unresolved and specific to this plan: **who holds the `evidence_host`
+decision per bond.** Spec §3 puts it in the agreed terms; confirm this matches
+how a real integrator would operate before the pilot.
+
+### Staged launch enabled by D1
+
+The two tiers have different readiness gates, so they need not launch together:
+
+| Tier | Gates | Governance dependency |
+|---|---|---|
+| `COLLATERAL_ONLY` | M0–M4, plus M1.8 for collateral return | **none** |
+| `POOL_BACKED` | all of the above, plus F1 admission authority, F2 caps, independent review | admission controller must exist |
+
+`COLLATERAL_ONLY` is self-dealing-proof by construction and requires no
+allowlist, so it can ship while the admission-authority question (F1) is still
+open. Recommended sequencing: launch the collateral-only tier, accumulate real
+settlement evidence, then enable pool-backed bonds once F1/F2 are settled and
+reviewed.
