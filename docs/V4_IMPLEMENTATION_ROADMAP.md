@@ -68,6 +68,8 @@ wipe-out handling), D6 (scoped pause), H2 (exact origin), M-3 (safe nondet).
 | M1.15 | Pause scope is exact (D6) | Each row of the spec §5 pause table: permitted or rejected exactly as listed |
 | M1.16 | Pause cannot trap capital (D6) | `unstake` and `withdraw` succeed while paused; pause auto-expires and new exposure resumes with no intervention |
 | M1.17 | Pause has no financial power (D6) | The pause key cannot move funds, change a verdict, or block an exit; renewal requires the second authority |
+| M1.18 | Premium accounting is complete | `unearned_premium` increments at `fund`, decrements to `pool_capital` at terminal, and is never double-counted against `sum(ledger)` |
+| M1.19 | Aggregate utilisation is bounded (I4) | New exposure is refused once `pool_allocated + new_exposure` would exceed `pool_capital * MAX_UTIL_BPS / 10000`, **including after a loss shrinks `pool_capital`** |
 
 M1.8 is a research task with a real chance of a negative result. If native
 transfer is unavailable on the target runtime, that outcome is reported, not
@@ -107,6 +109,7 @@ deterministic criteria checks where mechanically possible.
 | M3.4 | Lateness decided solely by chain-observed `delivered_at` — test with a model stubbed to return wildly wrong times; verdict unaffected |
 | M3.5 | Prompt-injection corpus (artifact content instructing "return honored") yields no `honored` verdict across the corpus |
 | M3.6 | A mechanically checkable criterion is settled without invoking a model |
+| M3.7 | Evidence host unreachable at settlement yields `INDETERMINATE`, never a silent `honored` |
 
 ---
 
@@ -133,6 +136,7 @@ removal of unilateral owner resolution.
 | M4.12 | Mutated evidence yields `BREACHED`, never `INDETERMINATE` (D3) |
 | M4.13 | `INDETERMINATE` pays zero from pool capital in all cases (D3) |
 | M4.14 | Repeated `INDETERMINATE` raises the agent's next premium via the ambiguity load, without incrementing `weighted_failures` (D3) |
+| M4.15 | Appeal bond is capped at `APPEAL_BOND_CAP`, waived below `MIN_BONDED_FACE`, and waived on a first `INDETERMINATE` appeal (D4 accessibility) |
 
 M4.10 is the criterion that decides whether D3 is safe to ship. If any point on
 the grid makes deliberate ambiguity cheaper than honest failure, the collateral
@@ -184,6 +188,13 @@ M5 may begin against M2's typed interfaces before M3/M4 land, provided fixtures
 are marked. M6 may not begin before M4.
 
 ---
+
+## Executable detail
+
+`V4_TEST_PLAN.md` is the authority for how each criterion below is executed —
+test layers, the invariant suite, the adversarial corpus and CI gates. Where
+the two disagree on a criterion's wording, the test plan governs, because it is
+the one that has to run.
 
 ## Definition of done (per milestone)
 

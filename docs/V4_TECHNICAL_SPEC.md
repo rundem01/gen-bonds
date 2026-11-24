@@ -55,31 +55,70 @@ was too coarse: it did not track obligor collateral or settled-unwithdrawn
 claims at all. v3 tracks collateral only per bond — it debits at line 547 and
 credits back at line 771, with no aggregate anywhere.
 
+**Revision 3 correction.** Revision 2 listed `unpaid_claims` as a line beside
+`sum(ledger)`. That double-counts. When a settlement credits the principal, the
+payout *is* a ledger entry — counting it again as an unpaid claim demands 23 ETH
+of backing for a 13 ETH obligation, reporting a solvent contract as insolvent
+and reverting a correct `settle()`. Reproduced in
+`docs/audit-repro-concerns.py`. The lines below are mutually exclusive by
+construction.
+
 ```
 ASSETS   (what the contract actually holds)
-  native_balance                       the only real number
+  native_balance                      the only real number
 
-LIABILITIES (claims against it)
-  sum(ledger)           user withdrawable credits
-  locked_collateral     obligor collateral held against live bonds
-  pool_capital          underwriter capital, redeemable via shares
-  unpaid_claims         settled but not yet withdrawn
+LIABILITIES (mutually exclusive claims against it)
+  sum(ledger)          withdrawable credits, INCLUDING settled payouts
+  locked_collateral    obligor collateral held against live bonds
+  unearned_premium     premium taken at fund, not yet earned
+  pool_capital         underwriter capital, redeemable via shares
 
 MEMO (derived; never summed into the identity)
-  pool_allocated        reserved portion of pool_capital;  <= pool_capital
-  total_shares          denominator for pool_capital only
+  pool_allocated       reserved portion of pool_capital;  <= pool_capital
+  total_shares         denominator for pool_capital only
+  unpaid_claims        REPORTING VIEW over sum(ledger); not a separate line
 ```
 
 ```
 I1   native_balance >= sum(ledger) + locked_collateral
-                        + pool_capital + unpaid_claims
+                        + unearned_premium + pool_capital
 I2   pool_allocated <= pool_capital
 I3   (total_shares == 0) == (pool_capital == 0)
+I4   pool_allocated + new_exposure <= pool_capital * MAX_UTIL_BPS / 10000
 ```
 
 **`reserves` is deliberately not a line item.** `pool_allocated` already is the
 reserve held against live bonds; a second aggregate for the same obligation is
-the double-count D2 asks to avoid.
+the double-count D2 asks to avoid. `unpaid_claims` is likewise a *view* —
+"the portion of `sum(ledger)` arising from settlements" — not an independent
+balance.
+
+### Premium lifecycle: earned, unearned, refundable
+
+v3 debits `premium + collateral` from the obligor at line 547 and adds the
+premium to `premiums_earned` only at `_resolve` (line 784). Between those two
+points the premium sits in `native_balance` and in **no liability line at all**.
+I1 is an inequality so it does not catch the gap, but the contract cannot answer
+"what do we owe?" mid-bond, and cannot refund on early termination because it
+never recorded the amount.
+
+| Event | `unearned_premium` | `pool_capital` |
+|---|---|---|
+| `fund()` | `+= premium` | — |
+| any terminal state | `−= premium` | `+= premium` (earned) |
+| `CANCELLED` / `EXPIRED` before funding | — | — (no premium was taken) |
+| pause-induced expiry of an `ACCEPTED` bond | — | — (never funded) |
+
+**Premium is earned at terminal state, not pro-rata over the bond's life.**
+Risk attaches in full at `fund()` — the pool is exposed from that instant — so
+there is no unearned portion to return on an early honour. Tracking it as a
+liability in the interim exists to keep the books complete and to leave a refund
+path available if a future decision adds one, not because pro-rata earning is
+intended.
+
+**No refund path is specified for a funded bond.** If the pilot needs one (for
+example, cancellation by mutual consent before delivery), it is a new decision
+with its own test, not an implicit behaviour.
 
 **Rounding.** All share arithmetic floors, and the residual stays in the pool.
 Never round in the redeemer's favour.
@@ -160,6 +199,29 @@ implying the allowlist is a security boundary.
 Exposure is bounded by `max_exposure_per_counterparty_bps` and
 `max_exposure_per_pair_bps`, checked against `agent_live_exposure` at fund time.
 The tier is part of `terms_hash`.
+
+#### Dynamic exposure across repeated lifecycles
+
+Per-bond caps are static; pool capital is not. `concentration_load_bps` is
+priced once at fund time and never repriced, so bonds written when the pool was
+healthy stay priced that way after it takes a loss:
+
+| | pool_capital | live_exposure | utilisation |
+|---|---|---|---|
+| after 6 bonds | 100 ETH | 42 ETH | 42% |
+| after a 40 ETH loss | 60 ETH | 42 ETH | **70%** |
+
+Nothing in v3 or in revision 2 notices this. **Invariant I4** adds the missing
+aggregate check at fund time:
+
+```
+pool_allocated + new_exposure <= pool_capital * MAX_UTIL_BPS / 10000
+```
+
+Per-bond and per-pair caps bound a single counterparty; I4 bounds the book.
+Both are required — neither implies the other. Existing bonds are not repriced
+(their terms are agreed and hashed); I4 instead refuses *new* exposure until
+utilisation recovers.
 
 ### 1.4 The chain keeps time, the model judges content (H1)
 
@@ -256,6 +318,20 @@ losing party pays only gas to delay payment and keep capital locked. The
 appellant posts `appeal_bond_bps` (proposed 10% of face), forfeited to the
 counterparty if the appeal fails and returned if it succeeds. One appeal per
 party, one re-adjudication round, then final.
+
+**Accessibility.** A bond that cannot be afforded is not a right. At 10% of
+face, a 1000 ETH bond demands 100 ETH from a party that has just been told it
+owes money — and the losing party is frequently the one short of cash. Left
+unaddressed, D4's protection becomes a privilege of the well-capitalised. Three
+mitigations, all specified:
+
+- `appeal_bond = min(face * appeal_bond_bps / 10000, APPEAL_BOND_CAP)` so large
+  bonds stay appealable.
+- Zero bond below `MIN_BONDED_FACE` — griefing a small bond is not worth the gas.
+- **Zero bond on the first appeal of an `INDETERMINATE` verdict**, where neither
+  party is at fault and the griefing incentive is weakest.
+
+Successful appeals return the bond in full, which is already specified.
 
 ---
 
@@ -429,9 +505,51 @@ control over claims that D6 forbids.
 - **Existing obligations.** Every live bond runs to its normal terminal state.
   Pause creates no new state and cancels nothing.
 
+#### Safe resumption
+
+Expiry is not resumption. State goes stale while paused, and resuming blind
+re-exposes the pool before anyone has reviewed why it was paused.
+
+| What | Staleness | Handling |
+|---|---|---|
+| `PROPOSED` bonds | quote may be far out of date | all `PROPOSED` expire on pause; re-propose required |
+| `ACCEPTED`, unfunded | price agreed pre-pause | `fund()` re-derives and reverts past tolerance (already specified) |
+| `pool_capital` | may have fallen via settlements during the pause | I4 utilisation check at fund time |
+| agent reputation | settlements during pause moved loss rates | none needed — priced at fund time, which is post-resume |
+| **deadlines** | an `ACCEPTED` bond's deadline can lapse while funding is paused | resolves `EXPIRED`, no penalty either side — no collateral was ever taken |
+
+**Resumption is gradual.** On unpause, `MAX_UTIL_BPS` is reduced for a cooldown
+window, so free capital is not immediately re-exposed in full before the cause
+of the pause has been reviewed. The cooldown expires on its own; it needs no
+second intervention.
+
 Accepted limitation: a pause that cannot stop settlement cannot contain a bug
 that drains funds *through* settlement. Containment for that case is the pilot
 exposure cap, not a freeze — the alternative hands the pauser power over claims.
+
+### Mutualisation: a disclosed property, not a defect
+
+Shares socialise losses across whoever holds them at settlement, but exposure
+is underwritten at fund time. The two do not coincide:
+
+```
+ t0  A stakes 100          -> pool 100, price 1.000
+ t1  bond binds, 50 ETH exposure. A alone underwrites it.
+ t2  B stakes 100          -> pool 200, price 1.000
+ t3  bond breaches, -50    -> pool 150, price 0.750
+     A redeems 75 (loss 25)    B redeems 75 (loss 25)
+```
+
+B bears half a loss from a bond bound before it arrived; symmetrically, a
+staker who exits before settlement escapes a loss from exposure it did
+underwrite.
+
+Full epoch accounting — snapshotting share ownership per bond — would fix this
+and costs an unbounded per-bond ownership map. **For the pilot this is accepted
+and disclosed**, because it is how a mutual insurer works and the scale does not
+justify the storage. If the pilot shows stakers timing entry around known
+settlements, the fallback is a lock-up: shares staked while `pool_allocated > 0`
+cannot exit until allocation drains below their entry watermark. That is F11.
 
 ---
 

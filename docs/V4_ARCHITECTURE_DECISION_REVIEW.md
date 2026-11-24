@@ -7,6 +7,15 @@ Reviewed as instructed: not accepted blindly. Four of the six need amendment
 before they are safe to implement, and one of them (**D2**) exposed a
 division-by-zero bug in the share mechanism I proposed in the previous spec.
 
+> **Revision note (2026-11-24).** This document records the review as of
+> 2026-11-23. The balance sheet proposed in §D2 below was refined again in
+> `V4_TECHNICAL_SPEC.md` revision 3: `unpaid_claims` was demoted from a
+> liability line to a reporting view (it double-counted settled payouts against
+> `sum(ledger)`), `unearned_premium` was added, and invariant **I4** —
+> aggregate utilisation — was introduced. **Where this document and spec
+> revision 3 differ on accounting, the spec governs.** The verdicts, the
+> reasoning and the F-decisions below are unchanged.
+
 Every quantitative claim below is reproduced by `docs/audit-repro-decisions.py`.
 
 | | Decision | Verdict |
