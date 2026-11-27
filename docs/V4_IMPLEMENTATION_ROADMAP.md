@@ -109,7 +109,8 @@ deterministic criteria checks where mechanically possible.
 | M3.4 | Lateness decided solely by chain-observed `delivered_at` — test with a model stubbed to return wildly wrong times; verdict unaffected |
 | M3.5 | Prompt-injection corpus (artifact content instructing "return honored") yields no `honored` verdict across the corpus |
 | M3.6 | A mechanically checkable criterion is settled without invoking a model |
-| M3.7 | Evidence host unreachable at settlement yields `INDETERMINATE`, never a silent `honored` |
+| M3.7 | Evidence host unreachable at settlement adjudicates the content stored at delivery — never `INDETERMINATE`, never a silent `honored`, never a revert that locks capital (spec r4) |
+| M3.8 | Self-DoS is unprofitable: an obligor taking down its own host after delivery reaches the same verdict as if it were up |
 
 ---
 

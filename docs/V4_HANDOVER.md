@@ -1,8 +1,9 @@
 # GenBonds V4 — Technical Handover
 
-**From:** research and audit phase (Claude chat, 2026-11-20 → 2026-11-24)
+**From:** research and audit phase (Claude chat, 2026-11-20 → 2026-11-27)
 **To:** repository-level implementation (Claude Code)
-**Branch:** `v4/contract-security`, two commits on top of `47e7028`
+**Branch:** `v4/contract-security`, four commits on top of `47e7028`
+**Spec revision:** 4 (accounting corrections in r3, evidence availability in r4)
 **Status:** design and audit complete. **No v4 code written. Nothing deployed.**
 
 This document is written to be read without access to the conversation that
@@ -25,6 +26,31 @@ Four statements that constrain everything below.
 4. **Nobody has proven value can leave the contract.** v3 has no withdrawal
    path at all, and whether `emit_transfer` works on the target runtime is
    untested.
+
+---
+
+## 0a. The twelve concerns — traceability
+
+Each raised concern, where it is resolved, and the criterion that proves it.
+A concern is **not** closed by its specification; it closes when its test passes.
+
+| # | Concern | Resolution | Spec | Criterion |
+|---|---|---|---|---|
+| 1 | Earned / unearned / refundable premium | `unearned_premium` is a tracked liability from `fund` to terminal; v3 tracked it nowhere, so no refund path could exist | §1.1a | M1.18 |
+| 2 | Double-counting unpaid claims vs withdrawable | **Defect in revision 2, corrected.** Listing `unpaid_claims` beside `sum(ledger)` demanded 23 ETH of backing for a 13 ETH obligation — a solvent contract reported insolvent and `settle()` would revert. Now a reporting view over `sum(ledger)`, not a line item | §1.1a, I1 | M1.3, M1.18 |
+| 3 | Pool insolvency, zero-capital recovery, epochs | I3 + wipe-out handling fixes the division-by-zero brick. Full per-bond epoch accounting is **deliberately deferred**; mutualisation is disclosed, not solved (F11) | §1.2 | M1.9, M1.10 |
+| 4 | Dynamic exposure across repeated lifecycles | **Invariant I4.** Static per-bond caps do not bound the book: after a 40 ETH loss, 42 ETH live against 60 ETH capital is 70% utilisation nothing notices | §1.3, I4 | M1.19 |
+| 5 | Collusion and self-dealing | Two tiers. `COLLATERAL_ONLY` is unprofitable to attack by construction; `POOL_BACKED` is allowlisted and capped. Allowlisting bounds loss, it does **not** prevent collusion | §1.3, D1 | M1.2, M1.13 |
+| 6 | Indeterminate verdicts | Split by cause. Non-delivery and mutation stay `BREACHED`; genuine ambiguity splits collateral 50/50 with **no pool payout** | §5, D3 | M4.10–M4.14 |
+| 7 | Appeal duration, accessibility, capital efficiency | Window scales `clamp(duration, 6h, 72h)` — a flat 72h costs ~75% of throughput on a 24h task. Bond is capped, floored and waived on a first `INDETERMINATE` appeal, so it is a right rather than a paywall | §2, §5, D4 | M4.6–M4.9, M4.15 |
+| 8 | Pause expiry and safe resumption | Expiry is not resumption. `PROPOSED` bonds expire on pause; `ACCEPTED` bonds whose deadline lapsed resolve `EXPIRED` without penalty; `MAX_UTIL_BPS` is reduced for a cooldown after unpause | §5, D6 | M1.15–M1.17 |
+| 9 | Evidence integrity, availability, injection | Integrity by hash commitment; injection by closed schema and ordering. **Availability was an open hole, closed in r4** — the content stored at delivery is the evidence of record, because every fetch-failure rule is gameable and the `INDETERMINATE` one reopens D3's free option | §4 | M3.3, M3.5, M3.7 |
+| 10 | Settlement and withdrawal verification | Unresolved by design. Requires an on-chain balance delta on the target runtime, not a returned receipt | §1.1 | **M1.8**, M1.4, M1.12 |
+| 11 | Broken Python test infrastructure | Stub is v0.2.x-shaped; contract is v0.3.0. Blocks everything, including vector regeneration | — | **M0.2**, M0.3 |
+| 12 | Deployed identity and runtime capability | `version()` has not been called on the live instance; committed source fails its own linter | — | **M0.5**, M1.8 |
+
+Bold criteria are blockers: **M0.2** and **M0.5** gate all work, **M1.8** gates
+any value-bearing deployment.
 
 ---
 

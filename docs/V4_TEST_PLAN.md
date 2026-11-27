@@ -150,7 +150,8 @@ credits the principal's ledger. Reproduced in `docs/audit-repro-concerns.py`.
 | M3.4 | Model stubbed to return wildly wrong times does not change the verdict (chain clock decides lateness) |
 | M3.5 | Prompt-injection corpus yields no `honored` verdict — see §4 |
 | M3.6 | A mechanically checkable criterion settles without invoking a model |
-| M3.7 | Evidence host unreachable at settlement → `INDETERMINATE`, never silent `honored` |
+| M3.7 | Evidence host unreachable at settlement → adjudicates the content stored at delivery; never `INDETERMINATE`, never silent `honored`, never a revert that locks capital |
+| M3.8 | Self-DoS is unprofitable: an obligor taking down its own host after delivery reaches the same verdict as if the host were up (closes the D3 re-entry found in r4) |
 
 ### M4 — provisional verdicts, appeals, indeterminate outcomes
 

@@ -158,3 +158,50 @@ print("\n >>> Resumption must be GRADUAL, not instant: on unpause, apply a")
 print("     reduced MAX_UTIL_BPS for a cooldown window so the pool does not")
 print("     immediately re-expose all free capital before anyone reviews why")
 print("     the pause happened.")
+BPS=10_000; SCALE=1_000
+PRIOR_F=3*SCALE; PRIOR_T=30*SCALE
+def loss_rate(wf,wh): return ((wf+PRIOR_F)*BPS)//(wf+wh+PRIOR_T)
+def coll_bps(lr): return max(2_000,min(8_000,2_000+lr))
+def prem_bps(lr,dl,cl,rm): return max(25,min(5_000,(((lr+dl+cl)*rm)//100)+50))
+ETH=10**18
+
+print("="*72)
+print("CONCERN 9 GAP — evidence AVAILABILITY at settlement is unspecified")
+print("="*72)
+print("Spec §4 re-fetches at settle. It does not say what happens when the")
+print("re-fetch simply FAILS (host down, DNS gone, 404, timeout).\n")
+
+face=10*ETH
+lr=loss_rate(0,0); cb=coll_bps(lr); coll=(face*cb)//BPS; pex=face-coll
+pb=prem_bps(lr,96,120,100); prem=(face*pb)//BPS
+print(f" bond: face {face//ETH} ETH, collateral {coll/ETH:.2f}, premium {prem/ETH:.4f}\n")
+
+print(" Three candidate rules, and who can game each:\n")
+rules=[
+ ("revert / retry forever","obligor","takes host down -> settle() never completes -> capital locked forever. DoS on the pool."),
+ ("treat as BREACHED","principal","DoSes the obligor's host -> free breach verdict -> principal collects face it did not earn."),
+ ("treat as INDETERMINATE","obligor","takes own host down -> 50/50 split instead of full breach"),
+]
+for rule,who,how in rules:
+    print(f"  {rule:<24} gamed by {who:<10} {how}")
+
+print("\n Economics of the INDETERMINATE route for a failing obligor:")
+print(f"   honest breach          loses collateral {coll/ETH:.2f} + premium {prem/ETH:.4f} = {(coll+prem)/ETH:.4f}")
+print(f"   kill own host          loses {coll/ETH/2:.2f} (half collateral) + premium {prem/ETH:.4f} = {(coll/2+prem)/ETH:.4f}")
+print(f"   SAVING by DoSing itself: {coll/ETH/2:.4f} ETH\n")
+print(" -> D3's 50/50 split is re-exploitable through availability unless")
+print("    the committed hash is treated as the evidence of record.\n")
+
+print(" FIX: the artifact_hash committed at submit_delivery IS the evidence.")
+print("      Availability at settle is an obligor duty, already discharged at")
+print("      delivery. Therefore:")
+print("        re-fetch succeeds + hash matches  -> adjudicate normally")
+print("        re-fetch succeeds + hash differs  -> BREACHED (mutated)")
+print("        re-fetch FAILS                    -> adjudicate the content")
+print("                                             fetched AT DELIVERY")
+print("      Nothing is left to chance, and neither party gains by")
+print("      interfering with the host after delivery.")
+print()
+print(" This requires storing the delivered content (or a bounded digest of")
+print(" it) at submit_delivery, not just its hash. Storage cost is the")
+print(" trade-off, and it is the right one: it removes two attack routes.")

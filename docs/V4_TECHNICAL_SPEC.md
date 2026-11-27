@@ -395,10 +395,40 @@ fetched whatever was there at settlement time.
 
 **At `settle`:**
 1. Re-fetch and re-hash. If the hash differs from the commitment, the artifact
-   changed after submission → `DISPUTED` with reason `EVIDENCE_MUTATED`. This is
+   changed after submission → `BREACHED` with reason `EVIDENCE_MUTATED`. This is
    the check that stops an obligor swapping the artifact between delivery and
    adjudication.
 2. Judge the (now hash-pinned) content against the stored criteria.
+
+### Availability (concern 9) — the delivered content is the evidence of record
+
+Revision 3 specified the re-fetch but not what happens when it **fails** — host
+down, DNS gone, 404, timeout. Every intuitive rule is gameable:
+
+| Rule on fetch failure | Gamed by | How |
+|---|---|---|
+| Revert / retry forever | obligor | kills its own host; `settle()` never completes and pool capital is locked indefinitely |
+| Treat as `BREACHED` | principal | DoSes the obligor's host and collects a face value it did not earn |
+| Treat as `INDETERMINATE` | obligor | kills its own host to convert a certain breach into a 50/50 split |
+
+The third is the serious one, because it **reopens the D3 free option through a
+different door**. On a 10 ETH bond: honest breach costs 4.266 ETH, self-DoS
+costs 2.766 ETH — a 1.5 ETH saving for taking down your own server.
+
+**Resolution: availability is a delivery-time duty, already discharged.** The
+contract stores the fetched content (bounded by the adjudication truncation
+budget) at `submit_delivery`, not merely its hash.
+
+```
+re-fetch succeeds, hash matches   -> adjudicate the re-fetched content
+re-fetch succeeds, hash differs   -> BREACHED (EVIDENCE_MUTATED)
+re-fetch fails                    -> adjudicate the content stored at delivery
+```
+
+Neither party gains anything by interfering with the host after delivery, and
+no outcome depends on a third party's uptime. The cost is on-chain storage of
+the truncated artifact; that is the right trade, because it closes two attack
+routes and removes an external liveness dependency from settlement.
 
 **Determinism first.** Where a criterion is mechanically checkable — a file
 exists, a hash matches, a JSON schema validates, a number is within bounds — it
