@@ -311,7 +311,7 @@ enables: `COLLATERAL_ONLY` can ship while F1 is still open.
 | `V4_HANDOVER.md` | this document |
 | `V3_V4_GAP_ANALYSIS.md` | the audit: 3 Critical, 4 High, 7 Medium, 3 Low, with evidence |
 | `V4_TECHNICAL_SPEC.md` | the v4 architecture, revision 3 |
-| `V4_ARCHITECTURE_DECISION_REVIEW.md` | D1–D6 critically reviewed; F1–F10 |
+| `V4_ARCHITECTURE_DECISION_REVIEW.md` | D1–D6 critically reviewed; F1–F11 |
 | `V4_MIGRATION_PLAN.md` | v3 handling, staged launch, rollback |
 | `V4_IMPLEMENTATION_ROADMAP.md` | M0–M6 with acceptance criteria |
 | `V4_TEST_PLAN.md` | test layers, invariants, adversarial corpus, CI gates |
