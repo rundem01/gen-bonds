@@ -17,7 +17,7 @@
     "check:contract": "python3 scripts/check_contract.py",
     "test": "npm run check:contract && npm run test:ts && npm run test:py",
     "test:ts": "node --experimental-strip-types tests/parity.test.ts && node --experimental-strip-types tests/onchain.test.ts",
-    "test:py": "python3 tests/test_pricing.py"
+    "test:py": "python3 tests/test_pricing.py && python3 tests/test_v3_findings.py && python3 tests/test_v4.py"
   },
   "dependencies": {
     "genlayer-js": "2.0.0-rc.1"

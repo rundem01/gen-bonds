@@ -231,16 +231,19 @@ def check(path: Path) -> list[str]:
 
 
 def main() -> int:
-    problems = check(CONTRACT)
-    if problems:
-        print(f"{CONTRACT.relative_to(ROOT)} has known deploy hazards:\n")
-        for problem in problems:
-            print(f"  × {problem}")
-        print("\nSee the docstring in this file for why each one breaks, and "
-              "whether it fails before deploy (schema) or during it (execution).")
-        return 1
-    print(f"  ok    {CONTRACT.relative_to(ROOT)} is free of known deploy hazards")
-    return 0
+    failed = 0
+    for contract in sorted((ROOT / "contracts").glob("GenBonds*.py")):
+        problems = check(contract)
+        if problems:
+            failed = 1
+            print(f"{contract.relative_to(ROOT)} has known deploy hazards:\n")
+            for problem in problems:
+                print(f"  × {problem}")
+            print("\nSee the docstring in this file for why each one breaks, and "
+                  "whether it fails before deploy (schema) or during it (execution).")
+        else:
+            print(f"  ok    {contract.relative_to(ROOT)} is free of known deploy hazards")
+    return failed
 
 
 if __name__ == "__main__":

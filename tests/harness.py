@@ -31,6 +31,9 @@ def addr(n) -> Address:
     return Address("0x" + format(n, "040x"))
 
 
+h_contract = Address("0x" + "c0" * 20)
+
+
 class Chain:
     """One deployed contract plus a sender/value/clock context."""
 
@@ -58,10 +61,12 @@ class Chain:
 
     def call(self, method, *args, sender=addr(1), value=0, **kw):
         gl.message.sender_address = sender
+        gl.message.contract_address = h_contract
+        gl.message.chain_id = 61999
         gl.message.value = u256(value)
         gl._runtime.current = self.c
+        snapshot = self._snap()  # before value is credited, so a revert refunds it
         self.c.balance = int(self.c.balance) + value
-        snapshot = self._snap()
         try:
             return getattr(self.c, method)(*args, **kw)
         except BaseException:
