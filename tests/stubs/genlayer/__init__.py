@@ -1,45 +1,39 @@
 """
-A minimal stand-in for the GenLayer runtime.
+Minimal stand-in for the GenLayer runtime (test fixture, not a simulator).
 
-This exists for one reason: the actuarial core of GenBonds is pure integer
-arithmetic, and pure arithmetic should be testable without a node, a validator
-set, or a language model. The stub gives `contracts/GenBonds.py` just enough of
-the runtime surface to import, so the pricing functions can be exercised
-directly and compared against the TypeScript mirror the frontend ships.
+Mirrors the import surface contracts/GenBonds.py actually uses:
+    import genlayer as gl            -> gl.contract.Contract, gl.public, gl.message,
+                                        gl.nondet, gl.eq_principle, gl.vm
+    from genlayer.types import *     -> Address, u256, ...
+    from genlayer.storage import TreeMap
 
-It is a test fixture. It is not a simulator, and nothing in `tests/` that
-touches consensus, storage or value transfer should rely on it — those belong
-in `gltest` against a real node.
+Anything touching consensus, web access or models raises, so a unit test cannot
+silently pass through a non-deterministic path.
 """
 
 from __future__ import annotations
 
-import typing
+from types import SimpleNamespace
+
+from .types import Address, u256
 
 
 def _passthrough(fn):
     return fn
 
 
-class _Public:
-    view = staticmethod(_passthrough)
+class _Write:
+    def __call__(self, fn):
+        return fn
 
-    class _Write:
-        def __call__(self, fn):
-            return fn
+    payable = staticmethod(_passthrough)
 
-        payable = staticmethod(_passthrough)
 
-    write = _Write()
+public = SimpleNamespace(view=_passthrough, write=_Write())
 
 
 class _Message:
-    """
-    Mirrors genlayer.MessageType's real fields — contract_address,
-    sender_address, origin_address, value, chain_id — so a wrong attribute
-    name (e.g. the nonexistent `sender_account`) fails here, in a fast local
-    test, instead of surfacing only after a deploy to Studio.
-    """
+    """Real MessageType fields only: a wrong attribute fails here, not on deploy."""
 
     contract_address = None
     sender_address = None
@@ -48,94 +42,55 @@ class _Message:
     chain_id = 0
 
 
-class _Web:
-    @staticmethod
-    def render(url: str, mode: str = "text") -> str:  # pragma: no cover
-        raise RuntimeError("web access is unavailable in unit tests")
+message = _Message()
 
 
-class _Nondet:
-    web = _Web()
+def _unavailable(what):
+    def fn(*a, **k):
+        raise RuntimeError(what + " is unavailable in unit tests")
 
-    @staticmethod
-    def exec_prompt(prompt: str) -> str:  # pragma: no cover
-        raise RuntimeError("model access is unavailable in unit tests")
-
-
-class _EqPrinciple:
-    @staticmethod
-    def prompt_comparative(fn, *, principle: str):  # pragma: no cover
-        raise RuntimeError("consensus is unavailable in unit tests")
-
-    @staticmethod
-    def prompt_non_comparative(fn, *, task: str, criteria: str):  # pragma: no cover
-        raise RuntimeError("consensus is unavailable in unit tests")
-
-    @staticmethod
-    def strict_eq(fn):  # pragma: no cover
-        raise RuntimeError("consensus is unavailable in unit tests")
+    return fn
 
 
-class _Advanced:
-    @staticmethod
-    def run_nondet(leader, validator):  # pragma: no cover
-        raise RuntimeError("consensus is unavailable in unit tests")
-
-
-class _Contract:
+class UserError(Exception):
     pass
 
 
-class gl:  # noqa: N801 - mirrors the runtime's lowercase namespace
-    Contract = _Contract
-    public = _Public()
-    message = _Message()
-    nondet = _Nondet()
-    eq_principle = _EqPrinciple()
-    advanced = _Advanced()
+class Contract:
+    """Harness sets `balance` on instances; emit_transfer debits it."""
+
+    balance = 0
 
 
-class Address(str):
-    def __new__(cls, value: str = "0x0"):
-        return super().__new__(cls, value)
+contract = SimpleNamespace(Contract=Contract)
+Contract_ = Contract
 
-    @property
-    def as_hex(self) -> str:
-        return str(self)
+_runtime = SimpleNamespace(current=None, transfers=[])
 
 
-class u256(int):
-    pass
+class _ContractAt:
+    def __init__(self, addr):
+        self.addr = addr
+
+    def emit_transfer(self, value=0):
+        cur = _runtime.current
+        value = int(value)
+        if cur is None or value > int(cur.balance):
+            raise UserError("transfer exceeds contract balance")
+        cur.balance = int(cur.balance) - value
+        _runtime.transfers.append((str(self.addr), value))
 
 
-class i32(int):
-    pass
+def get_contract_at(addr):
+    return _ContractAt(addr)
 
-
-class _Generic:
-    def __class_getitem__(cls, item):
-        return cls
-
-
-class TreeMap(dict, _Generic):
-    pass
-
-
-class DynArray(list, _Generic):
-    pass
-
-
-def allow_storage(cls):
-    return cls
-
-
-__all__ = [
-    "gl",
-    "Address",
-    "u256",
-    "i32",
-    "TreeMap",
-    "DynArray",
-    "allow_storage",
-    "typing",
-]
+nondet = SimpleNamespace(
+    exec_prompt=_unavailable("model access"),
+    web=SimpleNamespace(render=_unavailable("web access")),
+)
+eq_principle = SimpleNamespace(
+    prompt_comparative=_unavailable("consensus"),
+    prompt_non_comparative=_unavailable("consensus"),
+    strict_eq=_unavailable("consensus"),
+)
+vm = SimpleNamespace(run_nondet=_unavailable("consensus"), UserError=UserError)
