@@ -17,6 +17,7 @@
     "check:contract": "python3 scripts/check_contract.py",
     "test": "npm run check:contract && npm run test:ts && npm run test:py",
     "test:ts": "node --experimental-strip-types tests/parity.test.ts && node --experimental-strip-types tests/onchain.test.ts && node --experimental-strip-types tests/sdk.test.ts && node --experimental-strip-types tests/fixture-parity.test.ts",
+    "test:e2e": "NODE_PATH=$(npm root -g) node tests/e2e/flow.cjs",
     "test:py": "python3 tests/test_pricing.py && python3 tests/test_v3_findings.py && python3 tests/test_v4.py"
   },
   "dependencies": {

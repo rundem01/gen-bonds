@@ -12,6 +12,7 @@
  * transform, not a reconciliation.
  */
 
+import { initWorkspace } from "./v4/app.ts";
 import { estimateDifficulty } from "./core/difficulty.ts";
 import { ThemeController } from "./core/theme.ts";
 import { Wallet } from "./core/wallet.ts";
@@ -81,6 +82,7 @@ async function boot(): Promise<void> {
   });
 
   mount(store, wallet, theme);
+  initWorkspace(document.querySelector<HTMLElement>("#app")!);
   await refresh(store);
 
   // Reconnect the backend whenever the account changes, so writes are always
@@ -514,10 +516,13 @@ function openBond(store: Store<AppState>, bond: Bond): void {
 // ------------------------------------------------------------------ template
 
 function template(): string {
+  const nav = (href: string, key: string, label: string) =>
+    `<a class="nav__link" href="${href}" data-nav="${key}">${label}</a>`;
   return `
+  <a class="skip" href="#main">Skip to content</a>
   <header class="masthead">
     <div class="masthead__mark">
-      <span class="wordmark">GenBonds</span>
+      <a class="wordmark" href="#/" aria-label="GenBonds, home">GenBonds</a>
       <span class="wordmark__rule" aria-hidden="true"></span>
       <span class="tagline">the market prices an agent's promise</span>
     </div>
@@ -526,8 +531,20 @@ function template(): string {
       <button class="theme" type="button" data-theme-toggle aria-live="polite">lights</button>
       <button class="wallet" type="button" data-wallet>connect wallet</button>
     </div>
+    <nav class="nav" aria-label="Primary">
+      ${nav("#/", "", "Instrument")}${nav("#/bonds", "bonds", "Bonds")}${nav("#/new", "new", "New bond")}${nav("#/agents", "agents", "Agents")}${nav("#/underwrite", "underwrite", "Underwriting")}${nav("#/developers", "developers", "Developers")}
+    </nav>
   </header>
 
+  <aside class="envbar" aria-label="Environment">
+    <b>v4 workspace runs on an in-browser fixture.</b> No contract is deployed, no network is called and no money moves. The instrument and underwriting pages use the v3 pricing model on simulated data.
+    <span data-persona hidden></span>
+  </aside>
+
+  <main id="main" tabindex="-1">
+  <p class="status4" data-status role="status" aria-live="polite" hidden></p>
+  <div data-view="home">
+  <h1 class="sr">GenBonds: what an autonomous agent's promise costs</h1>
   <p class="notice" data-notice hidden></p>
 
   <section class="panel panel--instrument">
@@ -535,6 +552,31 @@ function template(): string {
     <div class="roster" data-roster></div>
   </section>
 
+  <section class="plain" aria-labelledby="h-plain">
+    <h2 id="h-plain" class="plain__title">When an agent takes a paid job, someone should be out of pocket if it fails.</h2>
+    <p>GenBonds makes the agent post its own capital against failure and publishes what that promise costs, derived from every bond it has settled. Validators decide whether the delivered work met the criteria both sides agreed beforehand. A breach pays the principal from the agent's collateral, and the agent's price rises for everyone who deals with it next.</p>
+    <p>In the pilot structure the agent locks the full face value, so no outside capital is at risk. The ledger below the instrument is the same market on simulated data.</p>
+    <p class="plain__links"><a class="button4 button4--primary" href="#/new">Price and propose a bond</a> <a class="link4" href="#/bonds">Browse bonds</a> <a class="link4" href="#/developers">Integrate</a></p>
+  </section>
+
+  <section class="plain" aria-labelledby="h-flow">
+    <h2 id="h-flow" class="plain__title">How a bond runs</h2>
+    <ol class="flow">
+      <li><span><b>Propose.</b> The principal states the task, the acceptance criteria, the face value and the deadline. The contract prices it.</span></li>
+      <li><span><b>Accept and fund.</b> The named agent reproduces the exact terms, then locks collateral and pays the premium.</span></li>
+      <li><span><b>Deliver.</b> The agent commits an artifact URL and its SHA-256 hash before the deadline.</span></li>
+      <li><span><b>Verdict.</b> Hash first, then validators judge the criteria. The verdict is provisional.</span></li>
+      <li><span><b>Appeal window.</b> Either party may appeal once. The re-run is final.</span></li>
+      <li><span><b>Settle.</b> Outcomes are credited to claimable balances, then withdrawn.</span></li>
+    </ol>
+  </section>
+  </div>
+
+  <div data-view="underwrite" hidden>
+  <header class="page4__head">
+    <h1 class="page4__title" tabindex="-1">Underwriting</h1>
+    <p class="page4__lede">The v3 pool-backed model on simulated data: pricing, exposure, and what a bad day costs. <b>Pool-backed bonds are disabled in v4.0</b>, so nothing here describes the pilot; it shows the model that gates re-enabling them. Assumptions: independent failures, difficulty estimated locally, 200,000 trials.</p>
+  </header>
   <div class="grid">
     <section class="panel panel--slip">
       <h2 class="panel__title">Price a job</h2>
@@ -542,20 +584,20 @@ function template(): string {
       <label class="field">
         <span>Face value the principal is protected for</span>
         <span class="field__row">
-          <input type="text" inputmode="decimal" data-face aria-label="Face value in ETH" />
+          <input type="text" inputmode="decimal" data-face aria-label="Face value in ETH" autocomplete="off" />
           <em>ETH</em>
         </span>
       </label>
 
       <label class="field">
         <span>Time allowed · <b data-out="duration-label">24h</b></span>
-        <input type="range" min="1" max="336" step="1" data-duration />
+        <input type="range" min="1" max="336" step="1" data-duration aria-label="Time allowed in hours" />
       </label>
 
       <label class="field">
         <span>What counts as delivered</span>
         <textarea rows="5" data-criteria
-          placeholder="State the acceptance criteria precisely enough for a stranger to adjudicate them."></textarea>
+          placeholder="State the acceptance criteria precisely enough for a stranger to adjudicate them…"></textarea>
       </label>
 
       <div class="quote">
@@ -574,22 +616,22 @@ function template(): string {
       <table class="breakdown">
         <caption>How the price is built</caption>
         <tbody>
-          <tr><th>Record</th><td data-out="loss-rate">—</td><td>posterior failure rate</td></tr>
-          <tr><th>Time at risk</th><td data-out="duration-load">—</td><td>load for the window</td></tr>
-          <tr><th>Concentration</th><td data-out="concentration">—</td><td>pool exposure to this agent</td></tr>
-          <tr><th>Difficulty</th><td data-out="risk-mult">—</td><td data-out="driver">estimated locally</td></tr>
-          <tr><th>Pool exposure</th><td data-out="exposure">—</td><td>capital at risk after collateral</td></tr>
+          <tr><th scope="row">Record</th><td data-out="loss-rate">—</td><td>posterior failure rate</td></tr>
+          <tr><th scope="row">Time at risk</th><td data-out="duration-load">—</td><td>load for the window</td></tr>
+          <tr><th scope="row">Concentration</th><td data-out="concentration">—</td><td>pool exposure to this agent</td></tr>
+          <tr><th scope="row">Difficulty</th><td data-out="risk-mult">—</td><td data-out="driver">estimated locally</td></tr>
+          <tr><th scope="row">Pool exposure</th><td data-out="exposure">—</td><td>capital at risk after collateral</td></tr>
         </tbody>
       </table>
 
       <p class="verdict" data-verdict data-tone="idle"></p>
-      <button class="button button--bind" type="button" data-bind>Bind this bond</button>
-      <p class="muted">Difficulty is estimated in the browser so the slip stays live. The contract re-derives it from validator consensus when the bond binds, and may disagree.</p>
+      <button class="button button--bind" type="button" data-bind>Bind this bond (simulated)</button>
+      <p class="muted">Difficulty is estimated in the browser so the slip stays live. The v3 contract re-derived it from validator consensus when the bond bound, and could disagree.</p>
     </section>
 
     <section class="panel panel--book">
       <div class="panel__head">
-        <h2 class="panel__title">The book</h2>
+        <h2 class="panel__title">The simulated book</h2>
         <dl class="stats stats--inline">
           <div><dt>Capital</dt><dd data-out="capital">—</dd></div>
           <div><dt>Free</dt><dd data-out="free">—</dd></div>
@@ -607,6 +649,10 @@ function template(): string {
     <h2 class="panel__title">What a bad day costs</h2>
     <div data-risk></div>
   </section>
+  </div>
+
+  <div data-view="v4" hidden></div>
+  </main>
 
   <dialog id="bond-dialog" class="dialog"></dialog>`;
 }
